@@ -130,9 +130,6 @@ public class Project extends Model {
 
     @JsonProperty
     public long feedSourceCount() {
-        if (retrieveProjectFeedSources() == null) {
-            return -1;
-        }
         return Persistence.feedSources.count(eq("projectId", this.id));
     }
 
