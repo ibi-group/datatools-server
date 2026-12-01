@@ -428,7 +428,7 @@ class FeedSourceControllerTest extends DatatoolsTest {
         assertEquals(feedSourceWithPinnedDeploymentFeedVersion.publishedVersionId, firstSummary.publishedVersionId);
     }
 
-    private static Project createProject(String name, boolean autoFetchFeeds) {
+    static Project createProject(String name, boolean autoFetchFeeds) {
         Project project = new Project();
         project.name = name;
         project.autoFetchFeeds = autoFetchFeeds;
@@ -443,7 +443,7 @@ class FeedSourceControllerTest extends DatatoolsTest {
     /**
      * Helper method to create feed source.
      */
-    private static FeedSource createFeedSource(String id, String name, URL url, Project project, boolean persist) {
+    static FeedSource createFeedSource(String id, String name, URL url, Project project, boolean persist) {
         return createFeedSource(id, name, url, project, persist, null, null);
     }
     private static FeedSource createFeedSource(
