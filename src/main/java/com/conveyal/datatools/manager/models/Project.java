@@ -120,11 +120,17 @@ public class Project extends Model {
     @BsonIgnore
     public Collection<Label> labels;
 
-    @JsonProperty
     public long feedSourceCount() {
         return Persistence.feedSources.count(eq("projectId", this.id));
     }
 
+    /**
+     * Only set when querying from ProjectController, saves 100x query speed over feedSourceCount with many projects.
+     * This field is not persisted in Mongo.
+     */
+    @JsonProperty("feedSourceCount")
+    @BsonIgnore
+    public long projectQueryFeedSourceCount;
 
     // Note: Previously a numberOfFeeds() dynamic Jackson JsonProperty was in place here. But when the number of projects
     // in the database grows large, the efficient calculation of this field does not scale.

@@ -20,6 +20,7 @@ import com.conveyal.datatools.manager.persistence.Persistence;
 import com.conveyal.datatools.manager.utils.JobUtils;
 import com.conveyal.datatools.manager.utils.PermissionsChecker;
 import com.conveyal.datatools.manager.utils.json.JsonManager;
+import com.mongodb.client.model.Accumulators;
 import org.bson.Document;
 import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
@@ -27,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import spark.Request;
 import spark.Response;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +42,7 @@ import static com.conveyal.datatools.common.utils.SparkUtils.formatJobMessage;
 import static com.conveyal.datatools.common.utils.SparkUtils.logMessageAndHalt;
 import static com.conveyal.datatools.manager.DataManager.publicPath;
 import static com.conveyal.datatools.manager.jobs.feedmerge.MergeFeedsType.REGIONAL;
+import static com.mongodb.client.model.Aggregates.group;
 import static spark.Spark.delete;
 import static spark.Spark.get;
 import static spark.Spark.post;
@@ -76,8 +79,10 @@ public class ProjectController {
             p -> permissionChecker.isActionAuthorized("view", p, projectAdminMap.get(p))
         ).collect(Collectors.toList());
 
-        // Fetch all labels and assign to projects based on admin permissions.
+        // Perf: Fetch all feedSource counts and labels, and assign to projects based on admin permissions.
+        Map<String, Integer> feedSourceCounts = countFeedSourcesByProject();
         List<Label> allLabels = Persistence.labels.getAll();
+
         permittedProjects.forEach(p -> {
             boolean isAdmin = projectAdminMap.get(p);
             if (isAdmin) {
@@ -88,6 +93,8 @@ public class ProjectController {
                     .filter(l -> !l.adminOnly)
                     .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
             }
+
+            p.projectQueryFeedSourceCount = feedSourceCounts.getOrDefault(p.id, 0);
         });
 
         return permittedProjects;
@@ -420,4 +427,23 @@ public class ProjectController {
         return downloadFile(FeedVersion.feedStore.getFeed(fileName), fileName, req, res);
     }
 
+    /**
+     * Returns a map of project ids and counts of feed sources according to the query in
+     * <a href="src/main/resources/mongo/countFeedSourcesByProject.js">countFeedSourcesByProject.js</a>.
+     */
+    public static Map<String, Integer> countFeedSourcesByProject() {
+        return Persistence.getDocuments("FeedSource", List.of(
+             group(
+                 "$projectId",
+                 Accumulators.sum("feedSourceCount", 1)
+             )
+         ))
+            .into(new ArrayList<>())
+            .stream()
+            .collect(Collectors.toMap(
+                v -> (String) v.get("_id"),
+                // The result of count/sum in Mongo is an Int32.
+                v -> (Integer) v.get("feedSourceCount")
+            ));
+    }
 }
