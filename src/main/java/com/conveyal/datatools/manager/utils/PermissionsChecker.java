@@ -13,7 +13,7 @@ public class PermissionsChecker {
     private final Auth0UserProfile userProfile;
 
     // Check if request was made by a user that is not logged in
-    private final boolean publicFilter;
+    public final boolean publicFilter;
 
     public PermissionsChecker(Request req) {
         userProfile = req.attribute("user");

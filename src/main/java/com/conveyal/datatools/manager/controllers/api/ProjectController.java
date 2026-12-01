@@ -65,7 +65,7 @@ public class ProjectController {
         PermissionsChecker permissionChecker = new PermissionsChecker(req);
 
         var filteredProjects = Persistence.projects.getAll().stream()
-            .filter(p -> req.pathInfo().matches(publicPath) || permissionChecker.userHasProject(p))
+            .filter(p -> permissionChecker.publicFilter || permissionChecker.userHasProject(p))
             .collect(Collectors.toList());
 
         // Make map of project/isAdmin on the filteredProjects projects
@@ -204,18 +204,17 @@ public class ProjectController {
      * FIXME: this is a method with side effects and no clear single purpose, in terms of transformation of input to output.
      */
     private static Project checkProjectPermissions(Request req, Project project, String action) {
-        Auth0UserProfile userProfile = req.attribute("user");
-
-        // Check if request was made by a user that is not logged in
-        boolean publicFilter = req.pathInfo().matches(publicPath);
-
         // check for null project
         if (project == null) {
             logMessageAndHalt(req, 400, "Project ID does not exist");
             return null;
         }
 
+        Auth0UserProfile userProfile = req.attribute("user");
         PermissionsChecker permissionChecker = new PermissionsChecker(req);
+
+        // Check if request was made by a user that is not logged in
+
         boolean isAdmin = userProfile.canAdministerProject(project);
         boolean authorized = permissionChecker.isActionAuthorized(action, project, isAdmin);
 
@@ -226,7 +225,7 @@ public class ProjectController {
         project.projectQueryFeedSourceCount = project.feedSourceCount();
 
         // If the user is not logged in, include only public feed sources
-        if (publicFilter){
+        if (permissionChecker.publicFilter){
             long startMillis = System.currentTimeMillis();
             project.feedSources = project.retrieveProjectFeedSources().stream()
                     .filter(fs -> fs.isPublic)
