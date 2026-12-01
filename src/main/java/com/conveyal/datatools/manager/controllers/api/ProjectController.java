@@ -85,15 +85,9 @@ public class ProjectController {
 
         permittedProjects.forEach(p -> {
             boolean isAdmin = projectAdminMap.get(p);
-            if (isAdmin) {
-                p.labels = allLabels.stream()
-                    .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
-            } else {
-                p.labels = allLabels.stream()
-                    .filter(l -> !l.adminOnly)
-                    .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
-            }
-
+            p.labels = allLabels.stream()
+                .filter(l -> isAdmin || !l.adminOnly)
+                .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
             p.projectQueryFeedSourceCount = feedSourceCounts.getOrDefault(p.id, 0);
         });
 
