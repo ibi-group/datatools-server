@@ -236,6 +236,8 @@ public class ProjectController {
         // Filter labels
         project.labels = project.retrieveProjectLabels(isAdmin);
 
+        // Populate feedSource count
+        project.projectQueryFeedSourceCount = project.feedSourceCount();
 
         // If the user is not logged in, include only public feed sources
         if (publicFilter){
