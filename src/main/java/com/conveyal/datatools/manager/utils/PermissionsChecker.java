@@ -33,9 +33,13 @@ public class PermissionsChecker {
                 return isAdmin;
             case "view":
                 // request only authorized if not via public path and user can view
-                return !publicFilter && userProfile.hasProject(project.id, project.organizationId);
+                return !publicFilter && userHasProject(project);
             default:
                 return false;
         }
+    }
+
+    public boolean userHasProject(Project project) {
+        return userProfile.hasProject(project.id, project.organizationId);
     }
 }

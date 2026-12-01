@@ -62,9 +62,10 @@ public class ProjectController {
      */
     private static Collection<Project> getAllProjects(Request req, Response res) {
         Auth0UserProfile userProfile = req.attribute("user");
+        PermissionsChecker permissionChecker = new PermissionsChecker(req);
 
         var filteredProjects = Persistence.projects.getAll().stream()
-            .filter(p -> req.pathInfo().matches(publicPath) || userProfile.hasProject(p.id, p.organizationId))
+            .filter(p -> req.pathInfo().matches(publicPath) || permissionChecker.userHasProject(p))
             .collect(Collectors.toList());
 
         // Make map of project/isAdmin on the filteredProjects projects
@@ -74,7 +75,6 @@ public class ProjectController {
         ));
 
         // Filter out projects not authorized for view
-        PermissionsChecker permissionChecker = new PermissionsChecker(req);
         var permittedProjects = filteredProjects.stream().filter(
             p -> permissionChecker.isActionAuthorized("view", p, projectAdminMap.get(p))
         ).collect(Collectors.toList());
@@ -205,6 +205,7 @@ public class ProjectController {
      */
     private static Project checkProjectPermissions(Request req, Project project, String action) {
         Auth0UserProfile userProfile = req.attribute("user");
+
         // Check if request was made by a user that is not logged in
         boolean publicFilter = req.pathInfo().matches(publicPath);
 
@@ -214,24 +215,9 @@ public class ProjectController {
             return null;
         }
 
-        boolean authorized;
+        PermissionsChecker permissionChecker = new PermissionsChecker(req);
         boolean isAdmin = userProfile.canAdministerProject(project);
-        switch (action) {
-            // TODO: limit create action to app/org admins? see code currently in createProject.
-//            case "create":
-//                authorized = userProfile.canAdministerOrganization(p.organizationId);
-//                break;
-            case "manage":
-                authorized = isAdmin;
-                break;
-            case "view":
-                // request only authorized if not via public path and user can view
-                authorized = !publicFilter && userProfile.hasProject(project.id, project.organizationId);
-                break;
-            default:
-                authorized = false;
-                break;
-        }
+        boolean authorized = permissionChecker.isActionAuthorized(action, project, isAdmin);
 
         // Filter labels
         project.labels = project.retrieveProjectLabels(isAdmin);
