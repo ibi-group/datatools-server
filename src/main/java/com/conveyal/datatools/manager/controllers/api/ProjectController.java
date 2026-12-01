@@ -13,10 +13,12 @@ import com.conveyal.datatools.manager.models.FeedRetrievalMethod;
 import com.conveyal.datatools.manager.models.FeedSource;
 import com.conveyal.datatools.manager.models.FeedVersion;
 import com.conveyal.datatools.manager.models.JsonViews;
+import com.conveyal.datatools.manager.models.Label;
 import com.conveyal.datatools.manager.models.OtpServer;
 import com.conveyal.datatools.manager.models.Project;
 import com.conveyal.datatools.manager.persistence.Persistence;
 import com.conveyal.datatools.manager.utils.JobUtils;
+import com.conveyal.datatools.manager.utils.PermissionsChecker;
 import com.conveyal.datatools.manager.utils.json.JsonManager;
 import org.bson.Document;
 import org.eclipse.jetty.http.HttpStatus;
@@ -27,7 +29,10 @@ import spark.Response;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.conveyal.datatools.common.utils.SparkUtils.downloadFile;
@@ -54,11 +59,38 @@ public class ProjectController {
      */
     private static Collection<Project> getAllProjects(Request req, Response res) {
         Auth0UserProfile userProfile = req.attribute("user");
-        // TODO: move this filtering into database query to reduce traffic / memory
-        return Persistence.projects.getAll().stream()
-                .filter(p -> req.pathInfo().matches(publicPath) || userProfile.hasProject(p.id, p.organizationId))
-                .map(p -> checkProjectPermissions(req, p, "view"))
-                .collect(Collectors.toList());
+
+        var filteredProjects = Persistence.projects.getAll().stream()
+            .filter(p -> req.pathInfo().matches(publicPath) || userProfile.hasProject(p.id, p.organizationId))
+            .collect(Collectors.toList());
+
+        // Make map of project/isAdmin on the filteredProjects projects
+        Map<Project, Boolean> projectAdminMap = filteredProjects.stream().collect(Collectors.toMap(
+            Function.identity(),
+            userProfile::canAdministerProject
+        ));
+
+        // Filter out projects not authorized for view
+        PermissionsChecker permissionChecker = new PermissionsChecker(req);
+        var permittedProjects = filteredProjects.stream().filter(
+            p -> permissionChecker.isActionAuthorized("view", p, projectAdminMap.get(p))
+        ).collect(Collectors.toList());
+
+        // Fetch all labels and assign to projects based on admin permissions.
+        List<Label> allLabels = Persistence.labels.getAll();
+        permittedProjects.forEach(p -> {
+            boolean isAdmin = projectAdminMap.get(p);
+            if (isAdmin) {
+                p.labels = allLabels.stream()
+                    .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
+            } else {
+                p.labels = allLabels.stream()
+                    .filter(l -> !l.adminOnly)
+                    .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
+            }
+        });
+
+        return permittedProjects;
     }
 
     /**
@@ -200,9 +232,11 @@ public class ProjectController {
 
         // If the user is not logged in, include only public feed sources
         if (publicFilter){
+            long startMillis = System.currentTimeMillis();
             project.feedSources = project.retrieveProjectFeedSources().stream()
                     .filter(fs -> fs.isPublic)
                     .collect(Collectors.toList());
+            LOG.info("Fetching feed sources d={}", System.currentTimeMillis() - startMillis);
         } else {
             project.feedSources = null;
             if (!authorized) {
