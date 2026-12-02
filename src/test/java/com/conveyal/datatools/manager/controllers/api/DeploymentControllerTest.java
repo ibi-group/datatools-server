@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
+import static com.conveyal.datatools.TestUtils.appendDate;
 import static com.conveyal.datatools.TestUtils.createProject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,7 +41,7 @@ public class DeploymentControllerTest extends DatatoolsTest {
         DatatoolsTest.setUp();
         Auth0Connection.setAuthDisabled(true);
 
-        project = createProject(String.format("Test %s", new Date()));
+        project = createProject(appendDate("Test"));
 
         server = new OtpServer();
         server.name = "Test Server";
@@ -72,13 +73,11 @@ public class DeploymentControllerTest extends DatatoolsTest {
     public static void tearDown() {
         Auth0Connection.setAuthDisabled(Auth0Connection.getDefaultAuthDisabled());
         if (project != null) {
+            // Also deletes the deployment.
             project.delete();
         }
         if (server != null) {
             Persistence.servers.removeById(server.id);
-        }
-        if (deployment != null) {
-            Persistence.deployments.removeById(deployment.id);
         }
     }
 
