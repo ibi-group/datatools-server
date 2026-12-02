@@ -428,7 +428,7 @@ class FeedSourceControllerTest extends DatatoolsTest {
         assertEquals(feedSourceWithPinnedDeploymentFeedVersion.publishedVersionId, firstSummary.publishedVersionId);
     }
 
-    static Project createProject(String name, boolean autoFetchFeeds) {
+    private static Project createProject(String name, boolean autoFetchFeeds) {
         Project project = new Project();
         project.name = name;
         project.autoFetchFeeds = autoFetchFeeds;
