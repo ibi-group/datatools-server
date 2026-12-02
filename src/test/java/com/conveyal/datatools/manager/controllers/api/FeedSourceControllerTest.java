@@ -443,7 +443,7 @@ class FeedSourceControllerTest extends DatatoolsTest {
     /**
      * Helper method to create feed source.
      */
-    static FeedSource createFeedSource(String id, String name, URL url, Project project, boolean persist) {
+    private static FeedSource createFeedSource(String id, String name, URL url, Project project, boolean persist) {
         return createFeedSource(id, name, url, project, persist, null, null);
     }
     private static FeedSource createFeedSource(

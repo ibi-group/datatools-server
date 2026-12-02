@@ -12,10 +12,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.net.URL;
 import java.util.List;
 import java.util.Map;
 
+import static com.conveyal.datatools.TestUtils.createFeedSource;
 import static com.conveyal.datatools.TestUtils.createProject;
 import static org.eclipse.jetty.http.HttpStatus.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,10 +33,10 @@ class ProjectControllerTest extends DatatoolsTest {
         project = createProject("ProjectOne");
         projectTwo = createProject("ProjectTwo");
 
-        createFeedSource("FeedSourceOne", new URL("http://www.feedsource.com"), project);
-        createFeedSource("FeedSourceTwo", null, project);
-        createFeedSource("FeedSourceThree", new URL("http://www.feedsource.com"), projectTwo);
-        createFeedSource("FeedSourceFour", new URL("http://www.feedsource.com"), project);
+        createFeedSource("FeedSourceOne", project);
+        createFeedSource("FeedSourceTwo", project);
+        createFeedSource("FeedSourceThree", projectTwo);
+        createFeedSource("FeedSourceFour", project);
     }
 
     @AfterAll
@@ -76,9 +76,5 @@ class ProjectControllerTest extends DatatoolsTest {
         var projectTwoQueried = projects.stream().filter(p -> projectTwo.name.equals(p.name)).findFirst();
         assertTrue(projectTwoQueried.isPresent());
         assertEquals(1, projectTwoQueried.get().projectQueryFeedSourceCount);
-    }
-
-    private static void createFeedSource(String name, URL url, Project project) {
-        FeedSourceControllerTest.createFeedSource(null, name, url, project, true);
     }
 }
