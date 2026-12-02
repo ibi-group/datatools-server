@@ -40,7 +40,6 @@ import java.util.stream.Collectors;
 import static com.conveyal.datatools.common.utils.SparkUtils.downloadFile;
 import static com.conveyal.datatools.common.utils.SparkUtils.formatJobMessage;
 import static com.conveyal.datatools.common.utils.SparkUtils.logMessageAndHalt;
-import static com.conveyal.datatools.manager.DataManager.publicPath;
 import static com.conveyal.datatools.manager.jobs.feedmerge.MergeFeedsType.REGIONAL;
 import static com.mongodb.client.model.Aggregates.group;
 import static spark.Spark.delete;
@@ -219,12 +218,10 @@ public class ProjectController {
         project.projectQueryFeedSourceCount = project.feedSourceCount();
 
         // If the user is not logged in, include only public feed sources
-        if (permissionChecker.publicFilter){
-            long startMillis = System.currentTimeMillis();
+        if (permissionChecker.publicFilter) {
             project.feedSources = project.retrieveProjectFeedSources().stream()
                     .filter(fs -> fs.isPublic)
                     .collect(Collectors.toList());
-            LOG.info("Fetching feed sources d={}", System.currentTimeMillis() - startMillis);
         } else {
             project.feedSources = null;
             if (!authorized) {
