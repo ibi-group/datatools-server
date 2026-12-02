@@ -16,6 +16,7 @@ import java.net.URL;
 import java.util.List;
 import java.util.Map;
 
+import static com.conveyal.datatools.TestUtils.createProject;
 import static org.eclipse.jetty.http.HttpStatus.OK_200;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,8 +30,8 @@ class ProjectControllerTest extends DatatoolsTest {
         DatatoolsTest.setUp();
         Auth0Connection.setAuthDisabled(true);
 
-        project = FeedSourceControllerTest.createProject("ProjectOne");
-        projectTwo = FeedSourceControllerTest.createProject("ProjectTwo");
+        project = createProject("ProjectOne");
+        projectTwo = createProject("ProjectTwo");
 
         createFeedSource("FeedSourceOne", new URL("http://www.feedsource.com"), project);
         createFeedSource("FeedSourceTwo", null, project);

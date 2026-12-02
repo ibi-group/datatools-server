@@ -436,10 +436,6 @@ class FeedSourceControllerTest extends DatatoolsTest {
         return project;
     }
 
-    static Project createProject(String name) {
-        return createProject(name, false);
-    }
-
     private static FeedSource createFeedSource(String name, URL url, Project project) {
         return createFeedSource(null, name, url, project, false);
     }
