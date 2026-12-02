@@ -29,8 +29,8 @@ class ProjectControllerTest extends DatatoolsTest {
         DatatoolsTest.setUp();
         Auth0Connection.setAuthDisabled(true);
 
-        project = createProject("ProjectOne");
-        projectTwo = createProject("ProjectTwo");
+        project = FeedSourceControllerTest.createProject("ProjectOne");
+        projectTwo = FeedSourceControllerTest.createProject("ProjectTwo");
 
         createFeedSource("FeedSourceOne", new URL("http://www.feedsource.com"), project);
         createFeedSource("FeedSourceTwo", null, project);
@@ -75,10 +75,6 @@ class ProjectControllerTest extends DatatoolsTest {
         var projectTwoQueried = projects.stream().filter(p -> projectTwo.name.equals(p.name)).findFirst();
         assertTrue(projectTwoQueried.isPresent());
         assertEquals(1, projectTwoQueried.get().projectQueryFeedSourceCount);
-    }
-
-    private static Project createProject(String name) {
-        return FeedSourceControllerTest.createProject(name, false);
     }
 
     private static void createFeedSource(String name, URL url, Project project) {
