@@ -53,7 +53,10 @@ class ProjectControllerTest extends DatatoolsTest {
     @Test
     void canCountFeedSources() {
         Map<String, Integer> feedSourceCounts = ProjectController.countFeedSourcesByProject();
-        assertEquals(2, feedSourceCounts.size());
+        // Don't assert size as there can be other projects left out by other tests.
+        assertTrue(feedSourceCounts.containsKey(project.id));
+        assertTrue(feedSourceCounts.containsKey(projectTwo.id));
+
         assertEquals(3, feedSourceCounts.get(project.id));
         assertEquals(1, feedSourceCounts.get(projectTwo.id));
     }
@@ -69,7 +72,9 @@ class ProjectControllerTest extends DatatoolsTest {
             JsonUtil.getJsonNodeFromResponse(getProjectsResponse),
             Project.class
         );
-        assertEquals(2, projects.size());
+
+        // Don't assert size as there can be other projects left out by other tests.
+
         var projectOneQueried = projects.stream().filter(p -> project.name.equals(p.name)).findFirst();
         assertTrue(projectOneQueried.isPresent());
         assertEquals(3, projectOneQueried.get().projectQueryFeedSourceCount);
