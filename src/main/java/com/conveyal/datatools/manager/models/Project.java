@@ -2,14 +2,9 @@ package com.conveyal.datatools.manager.models;
 
 import com.conveyal.datatools.manager.jobs.AutoDeployType;
 import com.conveyal.datatools.manager.persistence.Persistence;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.google.common.collect.Lists;
-import com.mongodb.client.model.Projections;
-import org.bson.Document;
 import org.bson.codecs.pojo.annotations.BsonIgnore;
-import org.bson.conversions.Bson;
 
 import java.util.Collection;
 import java.util.Date;
@@ -18,11 +13,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static com.mongodb.client.model.Aggregates.match;
-import static com.mongodb.client.model.Aggregates.project;
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
-import static com.mongodb.client.model.Filters.in;
 import static com.mongodb.client.model.Filters.or;
 
 /**
@@ -128,14 +120,17 @@ public class Project extends Model {
     @BsonIgnore
     public Collection<Label> labels;
 
-    @JsonProperty
     public long feedSourceCount() {
-        if (retrieveProjectFeedSources() == null) {
-            return -1;
-        }
         return Persistence.feedSources.count(eq("projectId", this.id));
     }
 
+    /**
+     * Only set when querying from ProjectController, saves 100x query speed over feedSourceCount with many projects.
+     * This field is not persisted in Mongo.
+     */
+    @JsonProperty("feedSourceCount")
+    @BsonIgnore
+    public long projectQueryFeedSourceCount;
 
     // Note: Previously a numberOfFeeds() dynamic Jackson JsonProperty was in place here. But when the number of projects
     // in the database grows large, the efficient calculation of this field does not scale.
@@ -199,39 +194,5 @@ public class Project extends Model {
 
         @JsonProperty("otpServers")
         public abstract Collection<OtpServer> availableOtpServers ();
-    }
-
-    @BsonIgnore
-    @JsonIgnore
-    public static boolean hasPinnedDeployment(String projectId) {
-        /*
-            db.getCollection('Project').aggregate([
-                {
-                    // Match provided project id.
-                    $match: {
-                        _id: "project-with-latest-deployment"
-                    }
-                },
-                {
-                    $project: {
-                        _id: 0,
-                        pinnedDeploymentId: 1
-                    }
-                }
-            ])
-        */
-        List<Bson> stages = Lists.newArrayList(
-            match(
-                in("_id", projectId)
-            ),
-            project(Projections.excludeId()),
-            project(Projections.include("pinnedDeploymentId"))
-        );
-        Document project = Persistence
-            .getMongoDatabase()
-            .getCollection("Project")
-            .aggregate(stages)
-            .first();
-        return !project.isEmpty();
     }
 }

@@ -13,11 +13,14 @@ import com.conveyal.datatools.manager.models.FeedRetrievalMethod;
 import com.conveyal.datatools.manager.models.FeedSource;
 import com.conveyal.datatools.manager.models.FeedVersion;
 import com.conveyal.datatools.manager.models.JsonViews;
+import com.conveyal.datatools.manager.models.Label;
 import com.conveyal.datatools.manager.models.OtpServer;
 import com.conveyal.datatools.manager.models.Project;
 import com.conveyal.datatools.manager.persistence.Persistence;
 import com.conveyal.datatools.manager.utils.JobUtils;
+import com.conveyal.datatools.manager.utils.PermissionsChecker;
 import com.conveyal.datatools.manager.utils.json.JsonManager;
+import com.mongodb.client.model.Accumulators;
 import org.bson.Document;
 import org.eclipse.jetty.http.HttpStatus;
 import org.slf4j.Logger;
@@ -25,16 +28,20 @@ import org.slf4j.LoggerFactory;
 import spark.Request;
 import spark.Response;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.conveyal.datatools.common.utils.SparkUtils.downloadFile;
 import static com.conveyal.datatools.common.utils.SparkUtils.formatJobMessage;
 import static com.conveyal.datatools.common.utils.SparkUtils.logMessageAndHalt;
-import static com.conveyal.datatools.manager.DataManager.publicPath;
 import static com.conveyal.datatools.manager.jobs.feedmerge.MergeFeedsType.REGIONAL;
+import static com.mongodb.client.model.Aggregates.group;
 import static spark.Spark.delete;
 import static spark.Spark.get;
 import static spark.Spark.post;
@@ -54,11 +61,36 @@ public class ProjectController {
      */
     private static Collection<Project> getAllProjects(Request req, Response res) {
         Auth0UserProfile userProfile = req.attribute("user");
-        // TODO: move this filtering into database query to reduce traffic / memory
-        return Persistence.projects.getAll().stream()
-                .filter(p -> req.pathInfo().matches(publicPath) || userProfile.hasProject(p.id, p.organizationId))
-                .map(p -> checkProjectPermissions(req, p, "view"))
-                .collect(Collectors.toList());
+        PermissionsChecker permissionChecker = new PermissionsChecker(req);
+
+        var filteredProjects = Persistence.projects.getAll().stream()
+            .filter(p -> permissionChecker.publicFilter || permissionChecker.userHasProject(p))
+            .collect(Collectors.toList());
+
+        // Make map of project/isAdmin on the filteredProjects projects
+        Map<Project, Boolean> projectAdminMap = filteredProjects.stream().collect(Collectors.toMap(
+            Function.identity(),
+            userProfile::canAdministerProject
+        ));
+
+        // Filter out projects not authorized for view
+        var permittedProjects = filteredProjects.stream().filter(
+            p -> permissionChecker.isActionAuthorized("view", p, projectAdminMap.get(p))
+        ).collect(Collectors.toList());
+
+        // Perf: Fetch all feedSource counts and labels, and assign to projects based on admin permissions.
+        Map<String, Integer> feedSourceCounts = countFeedSourcesByProject();
+        List<Label> allLabels = Persistence.labels.getAll();
+
+        permittedProjects.forEach(p -> {
+            boolean isAdmin = projectAdminMap.get(p);
+            p.labels = allLabels.stream()
+                .filter(l -> isAdmin || !l.adminOnly)
+                .filter(l -> p.id.equals(l.projectId)).collect(Collectors.toList());
+            p.projectQueryFeedSourceCount = feedSourceCounts.getOrDefault(p.id, 0);
+        });
+
+        return permittedProjects;
     }
 
     /**
@@ -165,41 +197,28 @@ public class ProjectController {
      * FIXME: this is a method with side effects and no clear single purpose, in terms of transformation of input to output.
      */
     private static Project checkProjectPermissions(Request req, Project project, String action) {
-        Auth0UserProfile userProfile = req.attribute("user");
-        // Check if request was made by a user that is not logged in
-        boolean publicFilter = req.pathInfo().matches(publicPath);
-
         // check for null project
         if (project == null) {
             logMessageAndHalt(req, 400, "Project ID does not exist");
             return null;
         }
 
-        boolean authorized;
+        Auth0UserProfile userProfile = req.attribute("user");
+        PermissionsChecker permissionChecker = new PermissionsChecker(req);
+
+        // Check if request was made by a user that is not logged in
+
         boolean isAdmin = userProfile.canAdministerProject(project);
-        switch (action) {
-            // TODO: limit create action to app/org admins? see code currently in createProject.
-//            case "create":
-//                authorized = userProfile.canAdministerOrganization(p.organizationId);
-//                break;
-            case "manage":
-                authorized = isAdmin;
-                break;
-            case "view":
-                // request only authorized if not via public path and user can view
-                authorized = !publicFilter && userProfile.hasProject(project.id, project.organizationId);
-                break;
-            default:
-                authorized = false;
-                break;
-        }
+        boolean authorized = permissionChecker.isActionAuthorized(action, project, isAdmin);
 
         // Filter labels
         project.labels = project.retrieveProjectLabels(isAdmin);
 
+        // Populate feedSource count
+        project.projectQueryFeedSourceCount = project.feedSourceCount();
 
         // If the user is not logged in, include only public feed sources
-        if (publicFilter){
+        if (permissionChecker.publicFilter) {
             project.feedSources = project.retrieveProjectFeedSources().stream()
                     .filter(fs -> fs.isPublic)
                     .collect(Collectors.toList());
@@ -386,4 +405,23 @@ public class ProjectController {
         return downloadFile(FeedVersion.feedStore.getFeed(fileName), fileName, req, res);
     }
 
+    /**
+     * Returns a map of project ids and counts of feed sources according to the query in
+     * <a href="src/main/resources/mongo/countFeedSourcesByProject.js">countFeedSourcesByProject.js</a>.
+     */
+    public static Map<String, Integer> countFeedSourcesByProject() {
+        return Persistence.getDocuments("FeedSource", List.of(
+             group(
+                 "$projectId",
+                 Accumulators.sum("feedSourceCount", 1)
+             )
+         ))
+            .into(new ArrayList<>())
+            .stream()
+            .collect(Collectors.toMap(
+                v -> (String) v.get("_id"),
+                // The result of count/sum in Mongo is an Int32.
+                v -> (Integer) v.get("feedSourceCount")
+            ));
+    }
 }
