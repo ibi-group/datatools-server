@@ -38,7 +38,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Collection;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -46,7 +45,9 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import static com.conveyal.datatools.TestUtils.appendDate;
 import static com.conveyal.datatools.TestUtils.createFeedVersionFromGtfsZip;
+import static com.conveyal.datatools.TestUtils.createProject;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
@@ -155,9 +156,7 @@ public class GisExportJobTest extends UnitTest {
         LOG.info("{} setup", GisExportJobTest.class.getSimpleName());
 
         // Create a project, feed sources, and feed versions to merge.
-        project = new Project();
-        project.name = String.format("Test %s", new Date().toString());
-        Persistence.projects.create(project);
+        project = createProject(appendDate("Test"));
         FeedSource caltrain = new FeedSource("Caltrain", project.id, FeedRetrievalMethod.MANUALLY_UPLOADED);
         caltrain.deployable = true; //Set feedsources to be deployable for DeploymentGisExportJobTest
         Persistence.feedSources.create(caltrain);
@@ -171,6 +170,7 @@ public class GisExportJobTest extends UnitTest {
     @AfterAll
     public static void tearDown() {
         Auth0Connection.setAuthDisabled(Auth0Connection.getDefaultAuthDisabled());
+        project.delete();
     }
 
     /**
