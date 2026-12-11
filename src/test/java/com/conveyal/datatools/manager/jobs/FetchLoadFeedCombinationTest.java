@@ -2,38 +2,38 @@ package com.conveyal.datatools.manager.jobs;
 
 import com.conveyal.datatools.DatatoolsTest;
 import com.conveyal.datatools.UnitTest;
-import com.conveyal.datatools.common.status.MonitorableJob;
 import com.conveyal.datatools.manager.auth.Auth0Connection;
 import com.conveyal.datatools.manager.auth.Auth0UserProfile;
 import com.conveyal.datatools.manager.models.FeedSource;
 import com.conveyal.datatools.manager.models.FeedVersion;
 import com.conveyal.datatools.manager.models.Project;
 import com.conveyal.datatools.manager.persistence.Persistence;
-import com.conveyal.datatools.manager.utils.connections.ConnectionResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
-import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URL;
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 
 import static com.conveyal.datatools.TestUtils.createFeedVersionFromGtfsZip;
-import static com.conveyal.datatools.manager.models.FeedRetrievalMethod.FETCHED_AUTOMATICALLY;
 import static com.conveyal.datatools.manager.models.FeedRetrievalMethod.MANUALLY_UPLOADED;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.configureFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static com.mongodb.client.model.Filters.eq;
-import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for the various combinations of {@link FetchSingleFeedJob} and {@link LoadFeedJob} cases.
@@ -41,8 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 public class FetchLoadFeedCombinationTest extends UnitTest {
     private static final Auth0UserProfile user = Auth0UserProfile.createTestAdminUser();
     private static Project project;
-    private static final String MOCKED_HOST = "fakehost.com";
-    private static final String MOCKED_FETCH_URL = "/dev/schedules/google_transit.zip";
+    private static final String FETCH_PATH = "/dev/schedules/google_transit.zip";
 
     private static WireMockServer wireMockServer;
     private FeedSource feedSource;
@@ -62,9 +61,9 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
         Persistence.projects.create(project);
 
         // This sets up a mock server that accepts requests and sends predefined responses to mock a GTFS file download.
-        configureFor(MOCKED_HOST, 80);
         wireMockServer = new WireMockServer(
             options()
+                .dynamicPort()
                 .usingFilesUnderDirectory("src/test/resources/com/conveyal/datatools/gtfs/")
         );
         wireMockServer.start();
@@ -80,13 +79,15 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
     }
 
     @BeforeEach
-    public void setUpEach() {
+    public void setUpEach() throws IOException {
+        wireMockServer.resetAll();
         feedSource = new FeedSource("Feed source", project.id, MANUALLY_UPLOADED);
+        feedSource.url = new URL("http", "127.0.0.1", wireMockServer.port(), FETCH_PATH);
         Persistence.feedSources.create(feedSource);
 
         // Create wiremock stub for gtfs download.
         wireMockServer.stubFor(
-            get(urlPathEqualTo(MOCKED_FETCH_URL))
+            get(urlPathEqualTo(FETCH_PATH))
                 .willReturn(
                     aResponse()
                         .withBodyFile("bart_new_lite.zip")
@@ -103,7 +104,7 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
     @Test
     void shouldRefetchAfterFetchAndManualUpload() {
         // Simulate the first job for the initial fetch.
-        simulateFetch();
+        fetch();
 
         // Assert Version 1 is created.
         assertVersionCount(1);
@@ -116,7 +117,7 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
         assertVersionCount(2);
 
         // Simulate the third job for the refetch.
-        simulateFetch();
+        fetch();
 
         // Assert Version 3 is created.
         assertVersionCount(3);
@@ -131,13 +132,13 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
     @Test
     void shouldNotLoadVersionIdenticalToPrevious() {
         // Simulate the first fetch.
-        simulateFetch();
+        fetch();
 
         // Assert Version 1 is created.
         assertVersionCount(1);
 
         // Simulate the second fetch with the response as "unchanged".
-        simulateFetch();
+        fetch();
 
         // Assert no version 2 is created.
         assertVersionCount(1);
@@ -145,7 +146,7 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
         // Some servers support a 304 (not modified) response,
         // and that should also result in no new version created.
         wireMockServer.stubFor(
-            get(urlPathEqualTo(MOCKED_FETCH_URL))
+            get(urlPathEqualTo(FETCH_PATH))
                 .willReturn(
                     aResponse()
                         .withStatus(HttpURLConnection.HTTP_NOT_MODIFIED)
@@ -153,34 +154,41 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
         );
 
         // Simulate the re-fetch with the response as "unchanged".
-        simulateFetch();
+        fetch();
 
         // Assert no version 2 is created.
         assertVersionCount(1);
     }
 
-    /**
-     * Simulates a fetch on the feed source.
-     */
-    private void simulateFetch() {
-        MockConnectionResponse response = new MockConnectionResponse(
-            given()
-                .get(MOCKED_FETCH_URL)
-                .then()
-                .extract()
-                .response()
+    @Test
+    void timedOutFetchDiscardsPartialDownloadWithoutProcessing() {
+        wireMockServer.stubFor(
+            get(urlPathEqualTo(FETCH_PATH))
+                .willReturn(aResponse()
+                .withBodyFile("bart_new_lite.zip")
+                .withChunkedDribbleDelay(40, 4_000))
         );
-        FeedVersion newVersion = new FeedVersion(feedSource, FETCHED_AUTOMATICALLY);
-        newVersion = feedSource.processFetchResponse(
-            new MonitorableJob.Status(),
-            null,
-            newVersion,
-            feedSource.retrieveLatest(),
-            response
-        );
-        if (newVersion != null) {
-            new ProcessSingleFeedJob(newVersion, user, true).run();
-        }
+
+        FetchSingleFeedJob job = new FetchSingleFeedJob(feedSource, user, true, Duration.ofSeconds(2));
+        job.run();
+
+        assertTrue(job.status.completed);
+        assertTrue(job.status.error);
+        assertTrue(job.status.message.contains("Download timed out for feed " + feedSource.name));
+        assertNull(job.getFeedVersionId());
+        assertTrue(job.getSubJobs().isEmpty());
+        assertVersionCount(0);
+        assertNull(Persistence.feedSources.getById(feedSource.id).lastFetched);
+        File[] remainingFiles = FeedVersion.feedStore.getFeedFile(feedSource.id).getParentFile()
+            .listFiles((directory, filename) -> filename.contains(feedSource.id));
+        assertNotNull(remainingFiles);
+        assertEquals(0, remainingFiles.length);
+    }
+
+    private void fetch() {
+        FetchSingleFeedJob job = new FetchSingleFeedJob(feedSource, user, true);
+        job.run();
+        assertFalse(job.status.error, job.status.message);
     }
 
     /**
@@ -194,37 +202,4 @@ public class FetchLoadFeedCombinationTest extends UnitTest {
         assertEquals(size, versions.size());
     }
 
-    /**
-     * Simulates a {@link ConnectionResponse} instance sent to FeedSource
-     * from a mock {@link Response} instance.
-     * TODO: Handle mock redirects.
-     */
-    public static class MockConnectionResponse implements ConnectionResponse {
-        private final Response response;
-
-        public MockConnectionResponse(Response resp) {
-            this.response = resp;
-        }
-
-        public int getResponseCode() {
-            return response.statusCode();
-        }
-
-        public InputStream getInputStream() {
-            return response.asInputStream();
-        }
-
-        public Long getLastModified() {
-            return response.time();
-        }
-
-        public String getResponseMessage() {
-            return response.statusLine();
-        }
-
-        @Override
-        public String getRedirectUrl() {
-            return response.getHeader("Location");
-        }
-    }
 }

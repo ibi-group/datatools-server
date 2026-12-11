@@ -11,11 +11,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
+
 public class FetchSingleFeedJob extends FeedVersionJob {
     public static final Logger LOG = LoggerFactory.getLogger(FetchSingleFeedJob.class);
+    private static final Duration FETCH_TIMEOUT = Duration.ofMinutes(10);
     private FeedSource feedSource;
     private FeedVersion result;
     private final boolean continueThread;
+    private final Duration fetchTimeout;
 
     /**
      * Fetch a single feed source by URL
@@ -23,10 +27,15 @@ public class FetchSingleFeedJob extends FeedVersionJob {
      * @param owner user who owns job
      */
     public FetchSingleFeedJob (FeedSource feedSource, Auth0UserProfile owner, boolean continueThread) {
+        this(feedSource, owner, continueThread, FETCH_TIMEOUT);
+    }
+
+    public FetchSingleFeedJob (FeedSource feedSource, Auth0UserProfile owner, boolean continueThread, Duration fetchTimeout) {
         super(owner, "Fetching feed for " + feedSource.name, JobType.FETCH_SINGLE_FEED);
         this.feedSource = feedSource;
         this.result = null;
         this.continueThread = continueThread;
+        this.fetchTimeout = fetchTimeout;
         status.message = "Fetching...";
         status.percentComplete = 0.0;
         status.uploading = true;
@@ -58,10 +67,9 @@ public class FetchSingleFeedJob extends FeedVersionJob {
             return;
         }
         // TODO: fetch automatically vs. manually vs. in-house
-        result = feedSource.fetch(status);
+        result = feedSource.fetch(status, fetchTimeout);
 
-        // Null result indicates that a fetch was not needed (GTFS has not been modified)
-        // True failures will throw exceptions.
+        // A null result means the feed was unchanged or the fetch failed (as indicated by status.error).
         if (result != null) {
             // FetchSingleFeedJob should typically be run in a lightExecutor because it is a fairly lightweight task.
             // ProcessSingleFeedJob often follows a fetch and requires significant time to complete,
