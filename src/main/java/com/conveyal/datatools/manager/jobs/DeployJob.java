@@ -181,10 +181,12 @@ public class DeployJob extends MonitorableJob {
         return otpServer.id;
     }
 
+    @JsonIgnore
     public Deployment getDeployment() {
         return deployment;
     }
 
+    @JsonIgnore
     public OtpServer getOtpServer() {
         return otpServer;
     }
