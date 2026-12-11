@@ -11,8 +11,6 @@ public interface ConnectionResponse {
 
     String getResponseMessage() throws IOException;
 
-    String getRedirectUrl();
-
     InputStream getInputStream() throws IOException;
 
     Long getLastModified();
