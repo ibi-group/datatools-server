@@ -13,9 +13,13 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 
+import static com.conveyal.datatools.manager.DataManager.getConfigPropertyAsText;
+
 public class FetchSingleFeedJob extends FeedVersionJob {
     public static final Logger LOG = LoggerFactory.getLogger(FetchSingleFeedJob.class);
-    private static final Duration FETCH_TIMEOUT = Duration.ofMinutes(10);
+    private static final Duration FETCH_TIMEOUT = Duration.ofMinutes(
+        Long.parseLong(getConfigPropertyAsText("FEED_FETCH_TIMEOUT", "10"))
+    );
     private FeedSource feedSource;
     private FeedVersion result;
     private final boolean continueThread;
