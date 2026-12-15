@@ -12,12 +12,11 @@ import static com.conveyal.datatools.manager.DataManager.publicPath;
 public class PermissionsChecker {
     private final Auth0UserProfile userProfile;
 
-    // Check if request was made by a user that is not logged in
+    /** Whether the request is for URLs that dosn't require auth */
     public final boolean publicFilter;
 
     public PermissionsChecker(Request req) {
         userProfile = req.attribute("user");
-        // Check if request was made by a user that is not logged in
         publicFilter = req.pathInfo().matches(publicPath);
     }
 
