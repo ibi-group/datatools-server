@@ -181,10 +181,12 @@ public class DeployJob extends MonitorableJob {
         return otpServer.id;
     }
 
+    @JsonIgnore
     public Deployment getDeployment() {
         return deployment;
     }
 
+    @JsonIgnore
     public OtpServer getOtpServer() {
         return otpServer;
     }
@@ -229,8 +231,6 @@ public class DeployJob extends MonitorableJob {
         DeployType deployType,
         boolean dryRun
     ) {
-
-        // TODO add new job type or get rid of enum in favor of just using class names
         super(owner, jobName, JobType.DEPLOY_TO_OTP);
         this.dryRun = dryRun;
         this.deployment = deployment;

@@ -27,7 +27,9 @@ public abstract class MonitorableJob implements Runnable, Serializable {
     private static final Logger LOG = LoggerFactory.getLogger(MonitorableJob.class);
     protected final Auth0UserProfile owner;
 
-    // Public fields will be serialized over HTTP API and visible to the web client
+    // Public fields will be serialized over HTTP API and visible to the web client.
+
+    // Job type is used by UI to adjust job poll intervals.
     public final JobType type;
     public File file;
 
