@@ -25,6 +25,11 @@ Poll the job status: `cancellationRequested` acknowledges the request, while `ca
 true only after cleanup succeeds. A cleanup failure is reported as a job error with exception
 details, not a successful cancellation. Cancellation is no longer accepted during final commit.
 
+## Feed download timeout
+
+Manual and scheduled GTFS fetches allow up to 10 minutes per feed download, including redirects.
+If the download times out, the fetch fails and feed processing does not start.
+
 ## Docker Image
 The easiest way to get `datatools-server` running is to use the provided `Dockerfile` and `docker-compose.yml`. The `docker-compose.yml` includes both database servers that are needed. Edit the supplied configurations in the `configurations` directory to ensure the server starts correctly. Once this is done running `docker-compose up` will start Datatools and all required database servers.
 
