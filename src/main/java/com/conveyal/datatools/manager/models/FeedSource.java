@@ -16,7 +16,7 @@ import com.conveyal.datatools.manager.models.transform.FeedTransformation;
 import com.conveyal.datatools.manager.persistence.Persistence;
 import com.conveyal.datatools.manager.utils.JobUtils;
 import com.conveyal.datatools.manager.utils.connections.ConnectionResponse;
-import com.conveyal.datatools.manager.utils.connections.HttpURLConnectionResponse;
+import com.conveyal.datatools.manager.utils.connections.HttpClientResponse;
 import com.conveyal.gtfs.GTFS;
 import com.conveyal.gtfs.loader.FeedLoadResult;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -40,8 +40,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.MalformedURLException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -214,18 +216,11 @@ public class FeedSource extends Model implements Cloneable {
     }
 
 
-    public FeedVersion fetch (MonitorableJob.Status status) {
-        return fetch(status, null);
-    }
     /**
-     * Fetch the latest version of the feed. Optionally provide an override URL from which to fetch the feed. This
-     * optional URL is used for a one-level deep recursive call of fetch when a redirect is encountered.
-     *
-     * FIXME: Should the FeedSource fetch URL field be updated if a recursive call with new URL is successful?
-     *
-     * @return the fetched FeedVersion if a new version is available or null if nothing needs to be updated.
+     * Fetch the latest version of the feed within the given download timeout.
+     * @return the fetched FeedVersion, or null if the download failed or there was no update.
      */
-    public FeedVersion fetch (MonitorableJob.Status status, String optionalUrlOverride) {
+    public FeedVersion fetch(MonitorableJob.Status status, Duration timeout) {
         status.message = "Downloading file";
 
         // We create a new FeedVersion now, so that the fetched date is (milliseconds) before
@@ -236,24 +231,24 @@ public class FeedSource extends Model implements Cloneable {
         // Get latest version to check that the fetched version does not duplicate a feed already loaded.
         FeedVersion latest = retrieveLatest();
 
-        HttpURLConnection conn = makeHttpURLConnection(status, optionalUrlOverride, getModifiedThreshold(latest));
-        if (conn == null) return null;
-
+        LOG.info("Fetching from {}", url);
         try {
-            conn.connect();
-            return processFetchResponse(status, optionalUrlOverride, version, latest, new HttpURLConnectionResponse(conn));
+            return HttpClientResponse.get(
+                url,
+                getModifiedThreshold(latest),
+                timeout,
+                response -> processFetchResponse(status, version, latest, response)
+            );
+        } catch (SocketTimeoutException e) {
+            status.fail(String.format("Download timed out for feed %s", name), e);
         } catch (IOException e) {
-            String message = String.format("Unable to connect to %s; not fetching %s feed", conn.getURL(), this.name);
-            LOG.error(message, e);
-            status.fail(message);
-            return null;
-        } finally {
-            conn.disconnect();
+            status.fail(String.format("Unable to download %s feed from %s", name, url), e);
         }
+        return null;
     }
 
     /**
-     * Computes the modified time to set to the HttpURLConnection
+     * Computes the time to send in the If-Modified-Since request header
      * so that if a version has not been published since the last fetch,
      * then download can be skipped.
      * @return The computed threshold if the latest feed version exists and was auto-fetched
@@ -269,109 +264,46 @@ public class FeedSource extends Model implements Cloneable {
     }
 
     /**
-     * Builds an {@link HttpURLConnection}.
-     */
-    private HttpURLConnection makeHttpURLConnection(MonitorableJob.Status status, String optionalUrlOverride, Long modifiedThreshold) {
-        // build the URL from which to fetch
-        URL url = null;
-        try {
-            // If an optional URL is provided (in the case of a recursive fetch) use that. Otherwise, use the fetch URL
-            url = optionalUrlOverride != null ? new URL(optionalUrlOverride) : this.url;
-        } catch (MalformedURLException e) {
-            e.printStackTrace();
-            status.fail(String.format("Could not connect to bad redirect URL %s", optionalUrlOverride));
-        }
-        LOG.info("Fetching from {}", url.toString());
-
-        // make the request, using the proper HTTP caching headers to prevent refetch, if applicable
-        // Http URL connection must be closed by calling method.
-        HttpURLConnection conn;
-        try {
-            conn = (HttpURLConnection) url.openConnection();
-            // Set user agent request header in order to avoid 403 Forbidden response from some servers.
-            // https://stackoverflow.com/questions/13670692/403-forbidden-with-java-but-not-web-browser
-            conn.setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.11 (KHTML, like Gecko) Chrome/23.0.1271.95 Safari/537.11"
-            );
-        } catch (IOException e) {
-            status.fail(String.format("Unable to open connection to %s; not fetching feed %s", url, this.name), e);
-            return null;
-        }
-
-        conn.setDefaultUseCaches(true);
-
-        if (modifiedThreshold != null) conn.setIfModifiedSince(modifiedThreshold);
-
-        return conn;
-    }
-
-    /**
      * Processes the given fetch response.
-     * @return true if a new FeedVersion was created from the response, false otherwise.
+     * @return the new feed version, or null if the response did not contain an update.
      */
-    public FeedVersion processFetchResponse(
+    private FeedVersion processFetchResponse(
         MonitorableJob.Status status,
-        String optionalUrlOverride,
         FeedVersion version,
         FeedVersion latest,
         ConnectionResponse response
-    ) {
+    ) throws IOException {
         File newGtfsFile;
-        try {
-            String message;
-            int responseCode = response.getResponseCode();
-            LOG.info("Fetch feed response code={}", responseCode);
-            switch (responseCode) {
-                case HttpURLConnection.HTTP_NOT_MODIFIED:
-                    message = String.format("Feed %s has not been modified", this.name);
-                    LOG.warn(message);
-                    status.completeSuccessfully(message);
-                    return null;
-                case HttpURLConnection.HTTP_OK:
-                    // Response is OK. Continue on to save the GTFS file.
-                    message = String.format("Saving %s feed.", this.name);
-                    LOG.info(message);
-                    status.update(message, 75.0);
-                    // Create new file from input stream (this also handles hashing the file and other version fields
-                    // calculated from the GTFS file.
-                    try (InputStream inputStream = response.getInputStream()) {
-                        newGtfsFile = version.newGtfsFile(inputStream);
+        int responseCode = response.getResponseCode();
+        LOG.info("Fetch feed response code={}", responseCode);
+        switch (responseCode) {
+            case HttpURLConnection.HTTP_NOT_MODIFIED:
+                status.completeSuccessfully(String.format("Feed %s has not been modified", this.name));
+                return null;
+            case HttpURLConnection.HTTP_OK:
+                status.update(String.format("Saving %s feed.", this.name), 75.0);
+                try (InputStream inputStream = response.getInputStream()) {
+                    newGtfsFile = version.newGtfsFile(inputStream);
+                } catch (IOException e) {
+                    try {
+                        // If the download failed, delete the partial file to avoid leaving a corrupted file in the feed store.
+                        Files.deleteIfExists(FeedVersion.feedStore.getFeedFile(version.id).toPath());
+                    } catch (IOException cleanupError) {
+                        e.addSuppressed(cleanupError);
                     }
-                    break;
-                case HttpURLConnection.HTTP_MOVED_TEMP:
-                case HttpURLConnection.HTTP_MOVED_PERM:
-                case HttpURLConnection.HTTP_SEE_OTHER:
-                    // Get redirect url from "location" header field
-                    String redirectUrl = response.getRedirectUrl();
-                    if (optionalUrlOverride != null) {
-                        // Only permit recursion one level deep. If more than one redirect is detected, fail the job and
-                        // suggest that user try again with new URL.
-                        message = String.format("More than one redirects for fetch URL detected. Please try fetch again with latest URL: %s", redirectUrl);
-                        LOG.error(message);
-                        status.fail(message);
-                        return null;
-                    } else {
-                        // If override URL is null, this is the zeroth fetch. Recursively call fetch, but only one time
-                        // to prevent multiple (possibly infinite?) redirects. Any more redirects than one should
-                        // probably be met with user action to update the fetch URL.
-                        LOG.info("Recursively calling fetch feed with new URL: {}", redirectUrl);
-                        return fetch(status, redirectUrl);
-                    }
-                default:
-                    // Any other HTTP codes result in failure.
-                    // FIXME Are there "success" codes we're not accounting for?
-                    message = String.format("HTTP status (%d: %s) retrieving %s feed", responseCode, response.getResponseMessage(), this.name);
-                    LOG.error(message);
-                    status.fail(message);
-                    return null;
-            }
-        } catch (IOException e) {
-            String message = String.format("Unable to connect to %s; not fetching %s feed", url, this.name);
-            LOG.error(message);
-            status.fail(message);
-            e.printStackTrace();
-            return null;
+                    throw e;
+                }
+                break;
+            default:
+                status.fail(
+                    String.format(
+                        "HTTP status (%d: %s) retrieving %s feed",
+                        responseCode,
+                        response.getResponseMessage(),
+                        this.name
+                    )
+                );
+                return null;
         }
         if (version.isSameAs(latest)) {
             // If new version hash equals the hash for the latest version, do not error. Simply indicate that server
