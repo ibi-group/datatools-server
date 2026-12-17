@@ -6,7 +6,6 @@ import com.conveyal.datatools.manager.auth.Auth0UserProfile;
 import com.conveyal.datatools.manager.models.*;
 import com.conveyal.datatools.manager.persistence.Persistence;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -75,11 +74,6 @@ public class DeploymentGisExportJobTest extends GisExportJobTest {
         deployment.feedVersionIds.add(calTrainVersion.id);
         deployment.feedVersionIds.add(hawaiiVersion.id);
         Persistence.deployments.create(deployment);
-    }
-
-    @AfterAll
-    public static void tearDown() {
-        Auth0Connection.setAuthDisabled(Auth0Connection.getDefaultAuthDisabled());
     }
 
     /**
