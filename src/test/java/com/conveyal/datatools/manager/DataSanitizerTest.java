@@ -24,9 +24,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import static com.conveyal.datatools.TestUtils.appendDate;
+import static com.conveyal.datatools.TestUtils.createFeedSource;
 import static com.conveyal.datatools.TestUtils.createFeedVersion;
+import static com.conveyal.datatools.TestUtils.createProject;
 import static com.conveyal.datatools.TestUtils.zipFolderFiles;
-import static com.conveyal.datatools.manager.models.FeedRetrievalMethod.MANUALLY_UPLOADED;
 import static com.mongodb.client.model.Filters.eq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,16 +53,12 @@ class DataSanitizerTest {
         DatatoolsTest.setUp();
         Auth0Connection.setAuthDisabled(true);
         ProcessSingleFeedJob.ENABLE_ADDITIONAL_VALIDATION = false;
-        project = new Project();
-        project.name = appendDate("Test");
-        Persistence.projects.create(project);
-        FeedSource feedSource = new FeedSource(appendDate("Test Feed"), project.id, MANUALLY_UPLOADED);
-        Persistence.feedSources.create(feedSource);
-        feedSourceParent = new FeedSource(appendDate("Test Feed 2"), project.id, MANUALLY_UPLOADED);
+        project = createProject(appendDate("Test"));
+        FeedSource feedSource = createFeedSource(appendDate("Test Feed"), project);
+        feedSourceParent = createFeedSource(appendDate("Test Feed 2"), project);
         feedSourceParent.editorNamespace = "active-editor-namespace";
-        Persistence.feedSources.create(feedSourceParent);
-        feedSourceWithObsoleteFeedVersion = new FeedSource(appendDate("Test Feed 3"), project.id, MANUALLY_UPLOADED);
-        Persistence.feedSources.create(feedSourceWithObsoleteFeedVersion);
+        Persistence.feedSources.replace(feedSourceParent.id, feedSourceParent);
+        feedSourceWithObsoleteFeedVersion = createFeedSource(appendDate("Test Feed 3"), project);
         feedVersionOrphan = createFeedVersion(
             feedSource,
             zipFolderFiles("fake-agency-with-only-calendar")
@@ -93,6 +90,10 @@ class DataSanitizerTest {
         Auth0Connection.setAuthDisabled(false);
         ProcessSingleFeedJob.ENABLE_ADDITIONAL_VALIDATION = true;
         project.delete();
+
+        // project.delete() WILL fail to remove feedSourceParent because we gave feedSourceParent a bogus namespace.
+        Persistence.feedSources.removeById(feedSourceParent.id);
+
         FeedVersion feedVersion = Persistence.feedVersions.getById(feedVersionOrphan.id);
         if (feedVersion != null) {
             feedVersionOrphan.deleteOrphan();

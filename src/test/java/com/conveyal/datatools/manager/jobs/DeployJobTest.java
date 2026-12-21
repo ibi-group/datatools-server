@@ -23,9 +23,10 @@ import software.amazon.awssdk.services.ec2.model.Instance;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
+import static com.conveyal.datatools.TestUtils.appendDate;
+import static com.conveyal.datatools.TestUtils.createProject;
 import static com.conveyal.datatools.TestUtils.getBooleanEnvVar;
 import static com.zenika.snapshotmatcher.SnapshotMatcher.matchesSnapshot;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -55,9 +56,7 @@ public class DeployJobTest extends UnitTest {
         // start server if it isn't already running
         DatatoolsTest.setUp();
         // Create a project, feed sources, and feed versions to merge.
-        project = new Project();
-        project.name = String.format("Test %s", new Date().toString());
-        Persistence.projects.create(project);
+        project = createProject(appendDate("Test"));
         server = new OtpServer();
         server.projectId = project.id;
         server.s3Bucket = "datatools-dev";
@@ -235,6 +234,7 @@ public class DeployJobTest extends UnitTest {
      */
     @AfterAll
     public static void cleanUp() throws AwsServiceException, CheckedAWSException {
+        project.delete();
         assumeTrue(getBooleanEnvVar("RUN_AWS_DEPLOY_JOB_TESTS"));
         List<Instance> instances = server.retrieveEC2Instances();
         List<String> ids = EC2Utils.getIds(instances);
