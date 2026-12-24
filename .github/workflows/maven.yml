@@ -84,7 +84,7 @@ jobs:
           E2E_AUTH0_PASSWORD: ${{ secrets.E2E_AUTH0_PASSWORD }}
           E2E_AUTH0_USERNAME: ${{ secrets.E2E_AUTH0_USERNAME }}
           GRAPH_HOPPER_KEY: ${{ secrets.GRAPH_HOPPER_KEY }}
-          GTFS_DATABASE_PASSWORD: ${{ secrets.GTFS_DATABASE_PASSWORD }}
+          GTFS_DATABASE_PASSWORD: postgres
           GTFS_DATABASE_URL: ${{ secrets.GTFS_DATABASE_URL }}
           GTFS_DATABASE_USER: ${{ secrets.GTFS_DATABASE_USER }}
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
