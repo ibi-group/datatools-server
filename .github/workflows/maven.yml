@@ -18,7 +18,7 @@ jobs:
         # Set postgres env variables according to test env.yml config
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ${{ secrets.GTFS_DATABASE_PASSWORD }}
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: catalogue
         ports:
           - 5432:5432
